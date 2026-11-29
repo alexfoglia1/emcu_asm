@@ -34,7 +34,7 @@ if(WIN32)
         VERBATIM)
 endif()
 target_link_libraries(emcu-asm PRIVATE
-    "C:/Users/alex1/git/EasyMCU/build/Release/EasyMCU.lib"
+    "C:/Users/alex1/git/EasyMCU/build/$<CONFIG>/EasyMCU.lib"
     Qt5::Core
 )
 
