@@ -50,7 +50,7 @@ int main(int argc, char** argv)
     assembler::init();
 
     assembler::submit_line(0,  QString(".data:\n"));
-    assembler::submit_line(1,  QString(".message string \"Hello, World!\"\n"));
+    assembler::submit_line(1,  QString(".message string \"Hello, World!\n\"\n"));
     assembler::submit_line(3,  QString(".myval long 2500\n"));
     assembler::submit_line(4,  QString(".text:\n"));
     assembler::submit_line(5,  QString("lim g0 message\n"));

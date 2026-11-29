@@ -920,7 +920,7 @@ assembler::ASM_ERR assembler::resolve_symbols()
 		{
 			QVariant value = _mScalars[i].value;
 			QString valueWrapped = value.value<QString>();
-			_data_size += valueWrapped.size();
+			_data_size += valueWrapped.size() + 1; // NULL terminator must be included
 		}
 		else
 		{
@@ -1256,7 +1256,7 @@ bool assembler::write_elf(QString path)
 		return false;
 	}
 
-	std::cout << "Successfully generated " << path.toStdString()
+	std::cout << "Successfully write EELF file " << path.toStdString()
 		<< " (" << _elf.elf_size + 3 * sizeof(uint32_t)
 		<< " bytes)" << std::endl;
 
