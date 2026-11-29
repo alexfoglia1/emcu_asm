@@ -656,6 +656,11 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		return assembler::ASM_ERR::ASM_ERR_INVALID_TOKEN;
 	}
 
+	if (decoded_tokens.size() == 1 && decoded_tokens.at(0) == assembler::ASM_TOKEN::NEWLINE_TOKEN)
+	{
+		return assembler::ASM_ERR::ASM_ERR_NOERROR;
+	}
+
 	if (!_tokenSequenceValidator.values().contains(decoded_tokens))
 	{
 		std::cerr << "Error on line " << line_index << " : " << line.trimmed().toStdString() << " is not a valid token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
