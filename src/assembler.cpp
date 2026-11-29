@@ -667,6 +667,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
 	}
 	
+	bool ok = false;
 	switch (_fsm)
 	{
 	case assembler::ASM_FSM_STATE::WAIT_SEGMENT:
@@ -682,6 +683,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 			std::cerr << "Error on line " << line_index << " : must define segment name before " << sequence_to_string({ decoded_tokens[0] }).toLower().toStdString() << " token" << std::endl;
 			return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
 		}
+		ok = true;
 		break;
 	case assembler::ASM_FSM_STATE::WAIT_DECLARATION:
 	{
@@ -713,6 +715,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
 			}
 		}
+		ok = true;
 		break;
 	}
 	case assembler::ASM_FSM_STATE::WAIT_INSTRUCTION:
@@ -720,8 +723,10 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::LABEL_DEFINITION] == decoded_tokens)
 		{
 			declare_label(_mInstructions.size(), tokens);
+			ok = true;
+			break;
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::ERR_NOP_RET_TST_RST] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::ERR_NOP_RET_TST_RST] == decoded_tokens)
 		{
 			tokens.removeLast();
 			decoded_tokens.removeLast();
@@ -733,163 +738,177 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+			ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
 			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+			else break;
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPIM_JALIM_SYS_INT] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPIM_JALIM_SYS_INT] == decoded_tokens)
 		{
 			if (!QStringList({ "jmp", "jal", "sys", "int" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
+				tokens.push_back("0");
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			tokens.push_back("0");
-			tokens.push_back("0");
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPSYM_JALSYM] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPSYM_JALSYM] == decoded_tokens)
 		{
 			if (!QStringList({ "jmp", "jal" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
+				tokens.push_back("0");
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			tokens.push_back("0");
-			tokens.push_back("0");
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::PSH_POP_MFR] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::PSH_POP_MFR] == decoded_tokens)
 		{
 			if (!QStringList({ "psh", "pop", "mfr" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
+				tokens.push_back("0");
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			tokens.push_back("0");
-			tokens.push_back("0");
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::LIM_MAL] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::LIM_MAL] == decoded_tokens)
 		{
 			if (!QStringList({ "lim", "mal" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			tokens.push_back("0");
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::LIM_SYMBOL] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::LIM_SYMBOL] == decoded_tokens)
 		{
 			if (!QStringList({ "lim" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			tokens.push_back("0");
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::DATA_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::DATA_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::MOV_NOT_STORE_LOAD] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::MOV_NOT_STORE_LOAD] == decoded_tokens)
 		{
 			if (!QStringList({ "mov", "not", "sby", "lby", "swd", "lwd", "sln", "lln" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-			tokens.push_back("0");
-			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::CONDJUMP_IMMEDIATE] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::CONDJUMP_IMMEDIATE] == decoded_tokens)
 		{
 			if (!QStringList({ "jlt", "jgt", "jeq", "jne"}).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::CONDJUMP_SYMBOL] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::CONDJUMP_SYMBOL] == decoded_tokens)
 		{
 			if (!QStringList({ "jlt", "jgt", "jeq", "jne" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
-		else if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::ALU_OPERATION] == decoded_tokens)
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::ALU_OPERATION] == decoded_tokens)
 		{
 			if (!QStringList({ "sum", "sub", "mul", "div", "orr", "xor", "nor", "and", "nnd" }).contains(tokens.at(0)))
 			{
-				std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-				return assembler::ASM_ERR::ASM_ERR_OPCODE;
+
 			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
 
-			tokens.removeLast();
-			decoded_tokens.removeLast();
-
-			bool ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
-		}
-		else
-		{
-			std::cerr << "Internal SW Error on parsing " << line_index << " : " << line.trimmed().toStdString() << std::endl;
-			return assembler::ASM_ERR_INTERNAL;
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				else break;
+			}
 		}
 		break;
 	}
@@ -898,7 +917,15 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		return assembler::ASM_ERR::ASM_ERR_INTERNAL;
 	}
 
-	return assembler::ASM_ERR::ASM_ERR_NOERROR;
+	if (!ok)
+	{
+		std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
+		return assembler::ASM_ERR::ASM_ERR_OPCODE;
+	}
+	else
+	{
+		return assembler::ASM_ERR::ASM_ERR_NOERROR;
+	}
 }
 
 assembler::ASM_ERR assembler::resolve_symbols()
