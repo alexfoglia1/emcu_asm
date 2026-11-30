@@ -21,7 +21,7 @@ static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 	{assembler::ASM_TOKEN::REGISTER_TOKEN, QRegularExpression(R"(^(?:ra|[lg](?:[0-9]|[12][0-9]|3[01]))$)")},
 	{assembler::ASM_TOKEN::NEWLINE_TOKEN, QRegularExpression(R"(\r?\n)")},
 	{assembler::ASM_TOKEN::DATATYPE_TOKEN, QRegularExpression(R"(^(?:byte|word|long|string)$)")},
-	{assembler::ASM_TOKEN::ARRAY_TOKEN, QRegularExpression(R"(^\[(?:-?[0-9]+|[0-9a-fA-F]+h)(?:,(?:-?[0-9]+|[0-9a-fA-F]+h))*\]$)")},
+	{assembler::ASM_TOKEN::ARRAY_TOKEN, QRegularExpression(R"(^\[(?:(?:-?[0-9]+|[0-9a-fA-F]+h)(?:,(?:-?[0-9]+|[0-9a-fA-F]+h))*|[1-9][0-9]*:(?:-?[0-9]+|[0-9a-fA-F]+h))\]$)")},
 	{assembler::ASM_TOKEN::FILE_TOKEN, QRegularExpression(R"(^\[file:///(.+)\]$)")},
 	{assembler::ASM_TOKEN::SYMBOL_TOKEN, QRegularExpression(R"(^[a-zA-Z_][a-zA-Z0-9_]*$)")},
 };
@@ -250,17 +250,53 @@ static QVariantList parse_array(QString valueString, bool* ok)
 	if (!valueString.startsWith('[') || !valueString.endsWith(']'))
 		return {};
 
-	valueString = valueString.mid(1, valueString.size() - 2);
+	const QRegularExpression reList(
+		R"(^\[(?:-?[0-9]+|[0-9a-fA-F]+h)(?:,(?:-?[0-9]+|[0-9a-fA-F]+h))*\]$)");
 
-	for (const QString& token : valueString.split(','))
+	const QRegularExpression reRepeat(
+		R"(^\[([1-9][0-9]*):(-?[0-9]+|[0-9a-fA-F]+h)\]$)");
+
+	if (reList.match(valueString).hasMatch())
 	{
-		bool conversionOk;
-		int64_t value = parse_immediate(token, &conversionOk);
+		valueString = valueString.mid(1, valueString.size() - 2);
 
+		for (const QString& token : valueString.split(','))
+		{
+			bool conversionOk;
+			int64_t value = parse_immediate(token, &conversionOk);
+
+			if (!conversionOk)
+				return {};
+
+			values.append(QVariant::fromValue(value));
+		}
+	}
+	else if (reRepeat.match(valueString).hasMatch())
+	{
+		valueString = valueString.mid(1, valueString.size() - 2);
+
+		QStringList sizeValue = valueString.split(":");
+		QString size = sizeValue.at(0);
+		QString value = sizeValue.at(1);
+
+		bool conversionOk;
+		int64_t isize = parse_immediate(size, &conversionOk);
 		if (!conversionOk)
 			return {};
 
-		values.append(QVariant::fromValue(value));
+		int64_t ivalue = parse_immediate(value, &conversionOk);
+		if (!conversionOk)
+			return {};
+
+		QVariant toAppend = QVariant::fromValue(ivalue);
+		for (int64_t i = 0; i < isize; i++)
+		{
+			values.append(toAppend);
+		}
+	}
+	else
+	{
+		return {};
 	}
 
 	*ok = true;
