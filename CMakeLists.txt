@@ -28,13 +28,5 @@ target_include_directories(emcu-asm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/inc
 target_include_directories(emcu-asm PRIVATE
     "C:/Users/alex1/git/EasyMCU/src/include"
 )
-if(WIN32)
-    add_custom_command(TARGET emcu-asm POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "C:/Users/alex1/git/EasyMCU/build/$<CONFIG>/EasyMCU.dll" "$<TARGET_FILE_DIR:emcu-asm>"
-        VERBATIM)
-endif()
-target_link_libraries(emcu-asm PRIVATE
-    "C:/Users/alex1/git/EasyMCU/build/$<CONFIG>/EasyMCU.lib"
-    Qt5::Core
-)
 
+target_link_libraries(emcu-asm PRIVATE Qt5::Core)

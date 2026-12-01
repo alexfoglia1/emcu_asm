@@ -56,8 +56,6 @@ int main(int argc, char** argv)
     std::cout << "Output:" << outputFile.toStdString() << std::endl;
     std::cout << "Stack size:" << stack.toStdString() << std::endl;
 
-    assembler::init();
-
     QFile file(sourceFile);
     if (!file.open(QIODevice::ReadOnly))
     {
@@ -68,7 +66,7 @@ int main(int argc, char** argv)
     int line_idx = 0;
     while (!file.atEnd())
     {
-        assembler::ASM_ERR error = assembler::submit_line(line_idx++, QString(file.readLine()));
+        assembler::ASM_ERR error = assembler::submit_line(++line_idx, QString(file.readLine()));
 
         if (error != assembler::ASM_ERR::ASM_ERR_NOERROR)
         {

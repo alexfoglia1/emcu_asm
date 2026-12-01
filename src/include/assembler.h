@@ -7,8 +7,9 @@
 
 namespace assembler
 {
-	static const char* KEYWORD_TEXT   = ".text:";
-	static const char* KEYWORD_DATA   = ".data:";
+	static const char* KEYWORD_TEXT   = "text";
+	static const char* KEYWORD_DATA   = "data";
+	static const char* KEYWORD_BASE	  = "base";
 	static const char* KEYWORD_BYTE   = "byte";
 	static const char* KEYWORD_WORD   = "word";
 	static const char* KEYWORD_LONG   = "long";
@@ -18,12 +19,17 @@ namespace assembler
 	{
 		ASM_ERR_NOERROR = 0,
 		ASM_ERR_INVALID_TOKEN,
-		ASM_ERR_UNEXPECTED_TOKEN,
-		ASM_ERR_OPCODE,
+		ASM_ERR_UNEXPECTED_TOKEN_SEQUENCE,
+		ASM_ERR_INVALID_SEGMENT_DEFINITION,
+		ASM_ERR_EXPECTED_SEGMENT_DEFINITION,
+		ASM_ERR_INVALID_DECLARATION,
+		ASM_ERR_INVALID_OPCODE_FOR_SEQUENCE,
+		ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE,
 		ASM_ERR_INTERNAL,
+		ASM_ERR_INVALID_DATA_TYPE,
 		ASM_ERR_MISSING_NEWLINE,
 		ASM_ERR_UNDEFINED_SYMBOL,
-		ASM_ERR_INVALD_OPERAND,
+		ASM_ERR_INVALID_OPERAND,
 		ASM_ERR_TEXT_OVERFLOW,
 		ASM_ERR_DATA_OVERFLOW,
 		ASM_ERR_STACK_OVERFLOW,
@@ -129,7 +135,6 @@ namespace assembler
 		QVariant op3;
 	} asm_symbolic_instr_t;
 
-	void init();
 	ASM_ERR submit_line(uint32_t line_index, QString& text_line);
 	ASM_ERR resolve_symbols();
 	ASM_ERR build_elf(uint32_t stack_size);

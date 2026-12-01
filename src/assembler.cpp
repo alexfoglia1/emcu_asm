@@ -1,4 +1,5 @@
 #include "assembler.h"
+#include "cpu.h"
 #include "mem.h"
 
 #include <QStringList>
@@ -11,11 +12,49 @@
 
 #include <iostream>
 
-static QList<QString> _opcodes;
+static QList<QString> _opcodes =
+{
+	"err",
+	"nor",
+	"sum",
+	"sub",
+	"mul",
+	"div",
+	"mov",
+	"jmp",
+	"jlt",
+	"jeq",
+	"jne",
+	"jgt",
+	"jal",
+	"nor",
+	"orr",
+	"and",
+	"not",
+	"xor",
+	"nnd",
+	"lim",
+	"sby",
+	"lby",
+	"swd",
+	"lwd",
+	"sln",
+	"lln",
+	"sys",
+	"int",
+	"ret",
+	"tst",
+	"rst",
+	"psh",
+	"pop",
+	"mal",
+	"mfr"
+};
+
 static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 {
 	{assembler::ASM_TOKEN::LABEL_TOKEN, QRegularExpression(R"(^[a-zA-Z]+:$)")},
-	{assembler::ASM_TOKEN::SEGMENT_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+:$)") },
+	{assembler::ASM_TOKEN::SEGMENT_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+:$)")},
 	{assembler::ASM_TOKEN::DECLARATION_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+$)")},
 	{assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN, QRegularExpression(R"(^(?:-?[0-9]+|[0-9a-fA-F]+h|"[^"]*"|'[^']*')$)")},
 	{assembler::ASM_TOKEN::REGISTER_TOKEN, QRegularExpression(R"(^(?:ra|[lg](?:[0-9]|[12][0-9]|3[01]))$)")},
@@ -34,6 +73,8 @@ static const QMap<assembler::ASM_USER_OPERATION, QList<assembler::ASM_TOKEN>> _t
 	},
 	{assembler::ASM_USER_OPERATION::SEGMENT_DEFINITION,
 		{assembler::ASM_TOKEN::SEGMENT_TOKEN,
+		assembler::ASM_TOKEN::SYMBOL_TOKEN,
+		assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN,
 		assembler::ASM_TOKEN::NEWLINE_TOKEN}
 	},
 	{assembler::ASM_USER_OPERATION::SCALAR_DECLARATION,
@@ -118,11 +159,15 @@ static QList<assembler::asm_array_def_t> _mArrays;
 static QList<assembler::asm_file_def_t> _mFiles;
 static QList<assembler::asm_label_def_t> _mLabels;
 static QList<assembler::asm_symbolic_instr_t> _mInstructions;
+static uint32_t _text_base = 0;
+static uint32_t _data_base = 0;
+static bool _haveData = false;
+static bool _haveText = false;
 static QList<ecpu_instr_t> _program;
-static emem_elf_hdr_t _elf;
-static size_t _data_size;
+static emem_elf_hdr_t _elf{};
+static size_t _data_size = 0;
 
-static assembler::ASM_FSM_STATE _fsm;
+static assembler::ASM_FSM_STATE _fsm  = assembler::WAIT_SEGMENT;
 
 static QString sequence_to_string(const QList<assembler::ASM_TOKEN>& token_sequence)
 {
@@ -212,25 +257,6 @@ static QList<assembler::ASM_TOKEN> decode_token(uint32_t line_index, QStringList
 	return decoded;
 }
 
-static bool handle_segment_definition(uint32_t line_index, QStringList tokens)
-{
-	if (tokens.at(0).compare(assembler::KEYWORD_TEXT) == 0)
-	{
-		_fsm = assembler::ASM_FSM_STATE::WAIT_INSTRUCTION;
-
-		return true;
-	}
-	else if (tokens.at(0).compare(assembler::KEYWORD_DATA) == 0)
-	{
-		_fsm = assembler::ASM_FSM_STATE::WAIT_DECLARATION;
-
-		return true;
-	}
-
-	std::cerr << "Error on line  " << line_index << " : invalid segment name " << tokens.at(0).toStdString() << std::endl;
-	return false;
-}
-
 static int64_t parse_immediate(QString valueString, bool* ok)
 {
 	if (valueString.endsWith("h", Qt::CaseInsensitive))
@@ -240,6 +266,66 @@ static int64_t parse_immediate(QString valueString, bool* ok)
 	}
 
 	return valueString.toLongLong(ok, 10);
+}
+
+
+static bool handle_segment_definition(uint32_t line_index, QStringList tokens)
+{
+	QString segmentName = tokens.at(0);
+	segmentName = segmentName.mid(1, segmentName.size() - 2);
+	QString keyword_base = tokens.at(1);
+
+	if (keyword_base.compare(assembler::KEYWORD_BASE) != 0)
+	{
+		std::cerr << "Error on line " << line_index << " : wrong syntax " << keyword_base.toStdString() << std::endl;
+		return false;
+	}
+	QString base = tokens.at(2);
+
+	bool ok;
+	int64_t baseValue = parse_immediate(base, &ok);
+	/** Questi check li metto ma già la regex iniziale li escluderebbe **/
+	if (!ok)
+	{
+		std::cerr << "Error on line " << line_index << " : cannot parse base value " << base.toStdString() << std::endl;
+		return false;
+	}
+	if (baseValue < 0 || baseValue > UINT32_MAX)
+	{
+		std::cerr << "Error on line " << line_index << " : invalid base value " << base.toStdString() << std::endl;
+		return false;
+	}
+	uint32_t iBaseValue = static_cast<uint32_t>(baseValue);
+
+	if (segmentName.compare(assembler::KEYWORD_TEXT) == 0)
+	{
+		if (_haveText)
+		{
+			std::cerr << "Error on line  " << line_index << " : already defined segment text" << std::endl;
+			return false;
+		}
+		_haveText = true;
+		_text_base = iBaseValue;
+		_fsm = assembler::ASM_FSM_STATE::WAIT_INSTRUCTION;
+
+		return true;
+	}
+	else if (segmentName.compare(assembler::KEYWORD_DATA) == 0)
+	{
+		if (_haveData)
+		{
+			std::cerr << "Error on line  " << line_index << " : already defined segment data" << std::endl;
+			return false;
+		}
+		_haveData = true;
+		_data_base = iBaseValue;
+		_fsm = assembler::ASM_FSM_STATE::WAIT_DECLARATION;
+
+		return true;
+	}
+
+	std::cerr << "Error on line  " << line_index << " : wrong syntax " << segmentName.toStdString() << std::endl;
+	return false;
 }
 
 static QVariantList parse_array(QString valueString, bool* ok)
@@ -652,16 +738,6 @@ static bool add_instruction(uint32_t line_index, QStringList tokens, QList<assem
 	return true;
 }
 
-void assembler::init()
-{
-	for (uint8_t opcode = 0; opcode < OPCODE_SIZE; opcode++)
-	{
-		_opcodes.push_back(QString(cpu_opcode_to_name(static_cast<ecpu_opcode_t>(opcode))).toLower());
-	}
-
-	_fsm = assembler::WAIT_SEGMENT;
-}
-
 
 assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_line)
 {
@@ -700,7 +776,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 	if (!_tokenSequenceValidator.values().contains(decoded_tokens))
 	{
 		std::cerr << "Error on line " << line_index << " : " << line.trimmed().toStdString() << " is not a valid token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-		return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+		return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN_SEQUENCE;
 	}
 	
 	bool ok = false;
@@ -711,13 +787,13 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		{
 			if (!handle_segment_definition(line_index, tokens))
 			{
-				return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+				return assembler::ASM_ERR::ASM_ERR_INVALID_SEGMENT_DEFINITION;
 			}
 		}
 		else
 		{
 			std::cerr << "Error on line " << line_index << " : must define segment name before " << sequence_to_string({ decoded_tokens[0] }).toLower().toStdString() << " token" << std::endl;
-			return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+			return assembler::ASM_ERR::ASM_ERR_EXPECTED_SEGMENT_DEFINITION;
 		}
 		ok = true;
 		break;
@@ -727,28 +803,28 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		{
 			if (!declare_scalar(line_index, tokens))
 			{
-				return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+				return assembler::ASM_ERR::ASM_ERR_INVALID_DECLARATION;
 			}
 		}
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::ARRAY_DECLARATION] == decoded_tokens)
 		{
 			if (!declare_array(line_index, tokens))
 			{
-				return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+				return assembler::ASM_ERR::ASM_ERR_INVALID_DECLARATION;
 			}
 		}
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::FILE_DECLARATION] == decoded_tokens)
 		{
 			if (!declare_file(line_index, tokens))
 			{
-				return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+				return assembler::ASM_ERR::ASM_ERR_INVALID_DECLARATION;
 			}
 		}
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::SEGMENT_DEFINITION] == decoded_tokens)
 		{
 			if (!handle_segment_definition(line_index, tokens))
 			{
-				return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN;
+				return assembler::ASM_ERR::ASM_ERR_INVALID_SEGMENT_DEFINITION;
 			}
 		}
 		ok = true;
@@ -775,7 +851,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 			decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 			ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-			if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+			if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 			else break;
 		}
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPIM_JALIM_SYS_INT] == decoded_tokens)
@@ -795,7 +871,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -816,7 +892,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -837,7 +913,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -856,7 +932,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -875,7 +951,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::DATA_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -894,7 +970,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -910,7 +986,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.removeLast();
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -926,7 +1002,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.removeLast();
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -942,7 +1018,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.removeLast();
 
 				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
-				if (!ok) return assembler::ASM_ERR::ASM_ERR_OPCODE;
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
 		}
@@ -956,7 +1032,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 	if (!ok)
 	{
 		std::cerr << "Error on line " << line_index << " : Wrong opcode " << tokens.at(0).toStdString() << " for token sequence [" << sequence_to_string(decoded_tokens).toLower().toStdString() << "]" << std::endl;
-		return assembler::ASM_ERR::ASM_ERR_OPCODE;
+		return assembler::ASM_ERR::ASM_ERR_INVALID_OPCODE_FOR_SEQUENCE;
 	}
 	else
 	{
@@ -970,7 +1046,7 @@ assembler::ASM_ERR assembler::resolve_symbols()
 
 	for (uint32_t i = 0; i < _mScalars.size(); i++)
 	{
-		_mScalars[i].resolved_address = DATA() + _data_size;
+		_mScalars[i].resolved_address = _data_base + _data_size;
 
 		if (_mScalars[i].type == assembler::ASM_SCALAR_TYPE::BYTE)
 		{
@@ -994,13 +1070,13 @@ assembler::ASM_ERR assembler::resolve_symbols()
 		{
 			std::cerr << "Invalid data type for symbol " << _mScalars[i].symbol.toStdString() << std::endl;
 
-			return ASM_ERR_INVALID_TOKEN;
+			return ASM_ERR_INVALID_DATA_TYPE;
 		}
 	}
 
 	for (uint32_t i = 0; i < _mArrays.size(); i++)
 	{
-		_mArrays[i].resolved_address = DATA() + _data_size;
+		_mArrays[i].resolved_address = _data_base + _data_size;
 
 		if (_mArrays[i].type == assembler::ASM_SCALAR_TYPE::BYTE)
 		{
@@ -1018,19 +1094,19 @@ assembler::ASM_ERR assembler::resolve_symbols()
 		{
 			std::cerr << "Invalid data type for symbol " << _mArrays[i].symbol.toStdString() << std::endl;
 
-			return ASM_ERR_INVALID_TOKEN;
+			return ASM_ERR_INVALID_DATA_TYPE;
 		}
 	}
 
 	for (uint32_t i = 0; i < _mFiles.size(); i++)
 	{
-		_mFiles[i].resolved_address = DATA() + _data_size;
+		_mFiles[i].resolved_address = _data_base + _data_size;
 		_data_size += _mFiles[i].size;
 	}
 
 	for (uint32_t i = 0; i < _mLabels.size(); i++)
 	{
-		_mLabels[i].resolved_address = TEXT() + _mLabels[i].line_index * sizeof(ecpu_instr_t);
+		_mLabels[i].resolved_address = _text_base + _mLabels[i].line_index * sizeof(ecpu_instr_t);
 	}
 
 	return ASM_ERR_NOERROR;
@@ -1140,21 +1216,21 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 		if (!ok)
 		{
 			std::cerr << "Wrong operand for opcode " << _opcodes.at(sym_instr.opcode).toStdString() << " : " << sym_instr.op1.value<QString>().toStdString() << std::endl;
-			return ASM_ERR_INVALD_OPERAND;
+			return ASM_ERR_INVALID_OPERAND;
 		}
 
 		bin_instr.op2 = resolve_operand(sym_instr.op2_symbol, sym_instr.op2, &ok);
 		if (!ok)
 		{
 			std::cerr << "Wrong operand for opcode " << _opcodes.at(sym_instr.opcode).toStdString() << " : " << sym_instr.op2.value<QString>().toStdString() << std::endl;
-			return ASM_ERR_INVALD_OPERAND;
+			return ASM_ERR_INVALID_OPERAND;
 		}
 
 		bin_instr.op3 = resolve_operand(sym_instr.op3_symbol, sym_instr.op3, &ok);
 		if (!ok)
 		{
 			std::cerr << "Wrong operand for opcode " << _opcodes.at(sym_instr.opcode).toStdString() << " : " << sym_instr.op3.value<QString>().toStdString() << std::endl;
-			return ASM_ERR_INVALD_OPERAND;
+			return ASM_ERR_INVALID_OPERAND;
 		}
 
 		_program.append(bin_instr);
@@ -1162,37 +1238,56 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 
 	text_size = _program.size() * sizeof(ecpu_instr_t);
 
-	if (text_size >= DATA())
+	size_t text_start = _text_base;
+	size_t text_end = _text_base + text_size;
+
+	size_t data_start = _data_base;
+	size_t data_end = _data_base + _data_size;
+
+
+	if (text_end >= data_start && text_start <= data_start && (text_end != data_start))
 	{
-		std::cerr << "Text file too long: " << static_cast<float>(text_size) / 1024.f << " KiB exceeds " << DATA() / 1024 << " KiB available for text";
+		std::cerr << "Text file overlaps with data segment" << std::endl;
+		std::cerr << "Text: [" << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(text_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
+		std::cerr << "Data: [" << QString::number(data_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
+		std::cerr << "Overlap: " << (text_end - data_start) << " bytes starting at " << QString::number(data_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h"  <<
+															   " ending at " << QString::number(text_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h" << std::endl;
 		return ASM_ERR_TEXT_OVERFLOW;
 	}
 	else
 	{
-		std::cout << "Text uses " << static_cast<float>(text_size) / 1024.f << " KiB (" << 100.f * static_cast<float>(text_size) / static_cast<float>(DATA()) << "% of " << DATA()/1024 << "KiB text memory)" << std::endl;
+		std::cout << "Text uses " << static_cast<float>(text_size) / 1024.f << " KiB" << std::endl;
 	}
 
-	if (_data_size + DATA() >= VMEM())
+	if (data_end >= text_start && data_start <= text_start && (data_end != text_start))
 	{
-		std::cerr << "Data overflow: " << static_cast<float>(_data_size) / 1024.f << " KiB exceeds " << (VMEM() - DATA()) / 1024 << " KiB available for data";
+		std::cerr << "Data section overlaps with text segment" << std::endl;
+		std::cerr << "Data: [" << QString::number(data_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
+		std::cerr << "Text: [" << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(text_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
+		std::cerr << "Overlap: " << (data_end - text_start) << " bytes starting at " << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h" <<
+															   " ending at " << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h" << std::endl;
 		return ASM_ERR_DATA_OVERFLOW;
 	}
 	else
 	{
-		std::cout << "Data uses " << static_cast<float>(_data_size) / 1024.f << " KiB (" << 100.f * static_cast<float>(_data_size) / static_cast<float>(VMEM() - DATA()) << "% of " << (VMEM()-DATA()) / 1024 << "KiB data memory)" << std::endl;
+		std::cout << "Data uses " << static_cast<float>(_data_size) / 1024.f << " KiB" << std::endl;
 	}
 
-	if (_data_size + stack_size + DATA() > VMEM())
+	if ((data_end + stack_size) > text_start && data_start <= text_start && (data_end + stack_size) != text_start)
 	{
-		std::cerr << "Stack overflow: " << static_cast<float>(_data_size + stack_size) / 1024.f << " KiB exceeds " << (VMEM() - DATA() - _data_size) / 1024 << " KiB available for stack";
+		std::cerr << "Stack overlaps with text segment" << std::endl;
+		std::cerr << "Data: [" << QString::number(data_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h] ";
+		std::cerr << "Stack: [" << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end + stack_size, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
+		std::cerr << "Text: [" << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(text_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
+		std::cerr << "Overlap: " << ((data_end + stack_size) - text_start) << " bytes starting at " << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h" <<
+																			  " ending at " << QString::number(data_end + stack_size, 16).rightJustified(8, '0').toUpper().toStdString() << "h" << std::endl;
+
 		return ASM_ERR_STACK_OVERFLOW;
 	}
 	else
 	{
-		std::cout << "Stack uses " << static_cast<float>(stack_size) / 1024.f << " KiB (" << 100.f * static_cast<float>(stack_size) / static_cast<float>(VMEM() - DATA() - _data_size) << "% of " << (VMEM() - DATA() - _data_size) / 1024 << "KiB data memory available for stack)" << std::endl;
+		std::cout << "Stack uses " << static_cast<float>(stack_size) / 1024.f << " KiB" << std::endl;
 	}
-
-	std::cout << "Remaining " << (VMEM() - DATA() - _data_size - stack_size) / 1024 << " KiB for heap" << std::endl;
 
 	ecpu_instr_t* text_bin = new ecpu_instr_t[text_size];
 	std::copy(_program.cbegin(), _program.cend(), text_bin);
@@ -1203,7 +1298,7 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 
 	for (auto& scalar : _mScalars)
 	{
-		uint32_t offset = scalar.resolved_address - DATA();
+		uint32_t offset = scalar.resolved_address - _data_base;
 
 		switch (scalar.type)
 		{
@@ -1236,7 +1331,7 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 	
 	for (auto& array : _mArrays)
 	{
-		uint32_t offset = array.resolved_address - DATA();
+		uint32_t offset = array.resolved_address - _data_base;
 
 		for (const QVariant& element : array.values)
 		{
@@ -1269,7 +1364,7 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 
 	for (auto& file : _mFiles)
 	{
-		uint32_t offset = file.resolved_address - DATA();
+		uint32_t offset = file.resolved_address - _data_base;
 
 		if (file.size > 0 && file.raw_bytes)
 		{
