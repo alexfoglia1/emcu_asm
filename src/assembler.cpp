@@ -47,8 +47,6 @@ static QList<QString> _opcodes =
 	"rst",
 	"psh",
 	"pop",
-	"mal",
-	"mfr"
 };
 
 static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
@@ -57,7 +55,7 @@ static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 	{assembler::ASM_TOKEN::SEGMENT_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+:$)")},
 	{assembler::ASM_TOKEN::DECLARATION_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+$)")},
 	{assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN, QRegularExpression(R"(^(?:-?[0-9]+|[0-9a-fA-F]+h|"[^"]*"|'[^']*')$)")},
-	{assembler::ASM_TOKEN::REGISTER_TOKEN, QRegularExpression(R"(^(?:ra|[lg](?:[0-9]|[12][0-9]|3[01]))$)")},
+	{assembler::ASM_TOKEN::REGISTER_TOKEN, QRegularExpression(R"(^(?:ra|fp|[lg](?:[0-9]|[12][0-9]|3[01]))$)")},
 	{assembler::ASM_TOKEN::NEWLINE_TOKEN, QRegularExpression(R"(\r?\n)")},
 	{assembler::ASM_TOKEN::DATATYPE_TOKEN, QRegularExpression(R"(^(?:byte|word|long|string)$)")},
 	{assembler::ASM_TOKEN::ARRAY_TOKEN, QRegularExpression(R"(^\[(?:(?:-?[0-9]+|[0-9a-fA-F]+h)(?:,(?:-?[0-9]+|[0-9a-fA-F]+h))*|[1-9][0-9]*:(?:-?[0-9]+|[0-9a-fA-F]+h))\]$)")},
@@ -574,6 +572,12 @@ static void declare_label(uint32_t line_index, QStringList tokens)
 
 static int64_t parse_register(QString valueString, bool* ok)
 {
+	if (valueString.compare("fp") == 0)
+	{
+		*ok = true;
+		return 128;
+	}
+
 	if (valueString.compare("ra") == 0)
 	{
 		*ok = true;
@@ -1126,6 +1130,12 @@ static ecpu_operand_t resolve_operand(assembler::ASM_SYMBOL_T symbol_type, QVari
 	case assembler::ASM_SYMBOL_T::SYMBOL_REGISTER:
 	{
 		int64_t wrapped = operand.value<int64_t>();
+		if (wrapped == 128)
+		{
+			bin_op.Reg.reg_fp = 1;
+			*ok = true;
+			return bin_op;
+		}
 		if (wrapped == 64)
 		{
 			bin_op.Reg.reg_ra = 1;
@@ -1202,7 +1212,7 @@ static ecpu_operand_t resolve_operand(assembler::ASM_SYMBOL_T symbol_type, QVari
 	return bin_op;
 }
 
-assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
+assembler::ASM_ERR assembler::build_elf()
 {
 	size_t text_size = 0;
 	for (int i = 0; i < _mInstructions.size(); i++)
@@ -1271,22 +1281,6 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 	else
 	{
 		std::cout << "Data uses " << static_cast<float>(_data_size) / 1024.f << " KiB" << std::endl;
-	}
-
-	if ((data_end + stack_size) > text_start && data_start <= text_start && (data_end + stack_size) != text_start)
-	{
-		std::cerr << "Stack overlaps with text segment" << std::endl;
-		std::cerr << "Data: [" << QString::number(data_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h] ";
-		std::cerr << "Stack: [" << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end + stack_size, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
-		std::cerr << "Text: [" << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(text_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
-		std::cerr << "Overlap: " << ((data_end + stack_size) - text_start) << " bytes starting at " << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h" <<
-																			  " ending at " << QString::number(data_end + stack_size, 16).rightJustified(8, '0').toUpper().toStdString() << "h" << std::endl;
-
-		return ASM_ERR_STACK_OVERFLOW;
-	}
-	else
-	{
-		std::cout << "Stack uses " << static_cast<float>(stack_size) / 1024.f << " KiB" << std::endl;
 	}
 
 	ecpu_instr_t* text_bin = new ecpu_instr_t[text_size];
@@ -1374,8 +1368,9 @@ assembler::ASM_ERR assembler::build_elf(uint32_t stack_size)
 		}
 	}
 	
-	_elf.stack_size = stack_size;
 	_elf.elf_size = text_size + _elf.data_size;
+	_elf.data_base = _data_base;
+	_elf.text_base = _text_base;
 	return ASM_ERR_NOERROR;
 }
 
@@ -1392,9 +1387,10 @@ bool assembler::write_elf(QString path)
 
 	uint32_t text_size = _elf.elf_size - _elf.data_size;
 
-	if (file.write(reinterpret_cast<const char*>(&_elf.elf_size), sizeof(uint32_t)) != sizeof(uint32_t) ||
+	if (file.write(reinterpret_cast<const char*>(&_elf.elf_size), sizeof(uint32_t)) != sizeof(uint32_t)  ||
 		file.write(reinterpret_cast<const char*>(&_elf.data_size), sizeof(uint32_t)) != sizeof(uint32_t) ||
-		file.write(reinterpret_cast<const char*>(&_elf.stack_size), sizeof(uint32_t)) != sizeof(uint32_t))
+		file.write(reinterpret_cast<const char*>(&_elf.text_base), sizeof(uint32_t)) != sizeof(uint32_t) ||
+		file.write(reinterpret_cast<const char*>(&_elf.data_base), sizeof(uint32_t)) != sizeof(uint32_t))
 	{
 		std::cerr << "Error writing EELF header" << std::endl;
 		return false;

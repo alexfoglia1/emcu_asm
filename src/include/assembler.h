@@ -31,8 +31,7 @@ namespace assembler
 		ASM_ERR_UNDEFINED_SYMBOL,
 		ASM_ERR_INVALID_OPERAND,
 		ASM_ERR_TEXT_OVERFLOW,
-		ASM_ERR_DATA_OVERFLOW,
-		ASM_ERR_STACK_OVERFLOW,
+		ASM_ERR_DATA_OVERFLOW
 	} ASM_ERR;
 
 	typedef enum : quint8
@@ -137,6 +136,6 @@ namespace assembler
 
 	ASM_ERR submit_line(uint32_t line_index, QString& text_line);
 	ASM_ERR resolve_symbols();
-	ASM_ERR build_elf(uint32_t stack_size);
+	ASM_ERR build_elf();
 	bool write_elf(QString path);
 }

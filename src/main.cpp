@@ -30,14 +30,8 @@ int main(int argc, char** argv)
         "filename",
         "a.eelf");
 
-    QCommandLineOption stackSize(
-        QStringList{ "ss", "stack-size" },
-        "Size of stack (in bytes)",
-        "stack",
-        "2048");
-
+   
     parser.addOption(outputOption);
-    parser.addOption(stackSize);
     parser.process(app);
 
     const QStringList args = parser.positionalArguments();
@@ -50,11 +44,9 @@ int main(int argc, char** argv)
 
     QString sourceFile = args.at(0);
     QString outputFile = parser.value(outputOption);
-    QString stack = parser.value(stackSize);
 
     std::cout << "Source:" << sourceFile.toStdString() << std::endl;
     std::cout << "Output:" << outputFile.toStdString() << std::endl;
-    std::cout << "Stack size:" << stack.toStdString() << std::endl;
 
     QFile file(sourceFile);
     if (!file.open(QIODevice::ReadOnly))
@@ -83,7 +75,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    error = assembler::build_elf(stack.toUInt());
+    error = assembler::build_elf();
     if (error != assembler::ASM_ERR::ASM_ERR_NOERROR)
     {
         std::cerr << "Couldn't create elf map" << std::endl;
