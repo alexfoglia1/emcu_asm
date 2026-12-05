@@ -47,6 +47,7 @@ namespace assembler
 		ARRAY_TOKEN,
 		FILE_TOKEN,
 		SYMBOL_TOKEN,
+		COMMENT_TOKEN,
 		INVALID_TOKEN
 	} ASM_TOKEN;
 

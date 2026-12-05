@@ -61,6 +61,7 @@ static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 	{assembler::ASM_TOKEN::ARRAY_TOKEN, QRegularExpression(R"(^\[(?:(?:-?[0-9]+|[0-9a-fA-F]+h)(?:,(?:-?[0-9]+|[0-9a-fA-F]+h))*|[1-9][0-9]*:(?:-?[0-9]+|[0-9a-fA-F]+h))\]$)")},
 	{assembler::ASM_TOKEN::FILE_TOKEN, QRegularExpression(R"(^\[file:///(.+)\]$)")},
 	{assembler::ASM_TOKEN::SYMBOL_TOKEN, QRegularExpression(R"(^[a-zA-Z_][a-zA-Z0-9_]*$)")},
+	{assembler::ASM_TOKEN::COMMENT_TOKEN,  QRegularExpression(R"(//.*$)")}
 };
 
 static const QMap<assembler::ASM_USER_OPERATION, QList<assembler::ASM_TOKEN>> _tokenSequenceValidator =
@@ -186,6 +187,7 @@ static QString sequence_to_string(const QList<assembler::ASM_TOKEN>& token_seque
 		case assembler::ASM_TOKEN::REGISTER_TOKEN:        tokens.append("REGISTER"); break;
 		case assembler::ASM_TOKEN::SYMBOL_TOKEN:          tokens.append("SYMBOL"); break;
 		case assembler::ASM_TOKEN::NEWLINE_TOKEN:         tokens.append("NEWLINE"); break;
+		case assembler::ASM_TOKEN::COMMENT_TOKEN:	      tokens.append("COMMENT"); break;
 		default:                                          tokens.append("UNKNOWN"); break;
 		}
 	}
@@ -245,13 +247,18 @@ static QList<assembler::ASM_TOKEN> decode_token(uint32_t line_index, QStringList
 		{
 			decoded.push_back(assembler::ASM_TOKEN::SYMBOL_TOKEN);
 		}
+		else if (_tokenValidator[assembler::ASM_TOKEN::COMMENT_TOKEN].match(token).hasMatch())
+		{
+			decoded.push_back(assembler::ASM_TOKEN::COMMENT_TOKEN);
+			return decoded;
+		}
 		else
 		{
 			std::cerr << "Error on line " << line_index << " : invalid token " << token.toStdString() << std::endl;
 			decoded.push_back(assembler::ASM_TOKEN::INVALID_TOKEN);
 		}
 	}
-
+	
 	return decoded;
 }
 
@@ -775,6 +782,16 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 	if (decoded_tokens.size() == 1 && decoded_tokens.at(0) == assembler::ASM_TOKEN::NEWLINE_TOKEN)
 	{
 		return assembler::ASM_ERR::ASM_ERR_NOERROR;
+	}
+
+	if (decoded_tokens.at(0) == assembler::ASM_TOKEN::COMMENT_TOKEN)
+	{
+		return assembler::ASM_ERR::ASM_ERR_NOERROR;
+	}
+	else if (decoded_tokens.contains(assembler::ASM_TOKEN::COMMENT_TOKEN))
+	{
+		std::cerr << "Error on line : " << line_index << " inline comment not allowed" << std::endl;
+		return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN_SEQUENCE;
 	}
 
 	if (!_tokenSequenceValidator.values().contains(decoded_tokens))
