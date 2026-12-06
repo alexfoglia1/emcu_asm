@@ -139,4 +139,6 @@ namespace assembler
 	ASM_ERR resolve_symbols();
 	ASM_ERR build_elf();
 	bool write_elf(QString path);
+	bool write_text_only(QString path);
+	bool write_hex(const QString& path, const QByteArray& file_written);
 }

@@ -15,7 +15,7 @@
 static QList<QString> _opcodes =
 {
 	"err",
-	"nor",
+	"nop",
 	"sum",
 	"sub",
 	"mul",
@@ -756,8 +756,8 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 
 	if (!line.endsWith("\n"))
 	{
-		std::cerr << "Error on line " << line_index << " : missing \'\\n\' at the end of line" << std::endl;
-
+		std::cerr << "Error on line " << line_index + 1 << " : missing \'\\n\' at the end of line" << std::endl;
+		
 		return assembler::ASM_ERR::ASM_ERR_MISSING_NEWLINE;
 	}
 
@@ -1272,7 +1272,7 @@ assembler::ASM_ERR assembler::build_elf()
 	size_t data_end = _data_base + _data_size;
 
 
-	if (text_end >= data_start && text_start <= data_start && (text_end != data_start))
+	if ((text_end >= data_start && text_start <= data_start && (text_end != data_start)) && (_haveData && _data_size))
 	{
 		std::cerr << "Text file overlaps with data segment" << std::endl;
 		std::cerr << "Text: [" << QString::number(text_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(text_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
@@ -1286,7 +1286,7 @@ assembler::ASM_ERR assembler::build_elf()
 		std::cout << "Text uses " << static_cast<float>(text_size) / 1024.f << " KiB" << std::endl;
 	}
 
-	if (data_end >= text_start && data_start <= text_start && (data_end != text_start))
+	if ((data_end >= text_start && data_start <= text_start && (data_end != text_start)) && (_haveText && text_size))
 	{
 		std::cerr << "Data section overlaps with text segment" << std::endl;
 		std::cerr << "Data: [" << QString::number(data_start, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(data_end, 16).rightJustified(8, '0').toUpper().toStdString() << "h]" << std::endl;
@@ -1404,6 +1404,8 @@ bool assembler::write_elf(QString path)
 
 	uint32_t text_size = _elf.elf_size - _elf.data_size;
 
+	QByteArray qba;
+
 	if (file.write(reinterpret_cast<const char*>(&_elf.elf_size), sizeof(uint32_t)) != sizeof(uint32_t)  ||
 		file.write(reinterpret_cast<const char*>(&_elf.data_size), sizeof(uint32_t)) != sizeof(uint32_t) ||
 		file.write(reinterpret_cast<const char*>(&_elf.text_base), sizeof(uint32_t)) != sizeof(uint32_t) ||
@@ -1433,8 +1435,70 @@ bool assembler::write_elf(QString path)
 	}
 
 	std::cout << "Successfully write EELF file " << path.toStdString()
-		<< " (" << _elf.elf_size + 3 * sizeof(uint32_t)
+		<< " (" << _elf.elf_size + 4 * sizeof(uint32_t)
 		<< " bytes)" << std::endl;
+
+
+	return true;
+}
+
+bool assembler::write_text_only(QString path)
+{
+	uint32_t text_size = _elf.elf_size - _elf.data_size;
+	QSaveFile file(path);
+
+	if (!file.open(QIODevice::WriteOnly))
+	{
+		std::cerr << "Cannot open output file: "
+			<< file.errorString().toStdString() << std::endl;
+		return false;
+	}
+
+	if (file.write(reinterpret_cast<const char*>(_elf.text), text_size) != text_size)
+	{
+		std::cerr << "Error writing TEXT segment" << std::endl;
+		return false;
+	}
+
+	if (!file.commit())
+	{
+		std::cerr << "Cannot save EELF file: "
+			<< file.errorString().toStdString() << std::endl;
+		return false;
+	}
+
+	std::cout << "Successfully write text only file " << path.toStdString()
+		<< " (" << text_size
+		<< " bytes)" << std::endl;
+
+	QByteArray qba(reinterpret_cast<const char*>(_elf.text), text_size);
+	return assembler::write_hex(path + ".hex", qba);
+
+}
+
+bool assembler::write_hex(const QString& path, const QByteArray& qba)
+{
+	QSaveFile file(path);
+
+	if (!file.open(QIODevice::WriteOnly))
+		return false;
+
+	for (auto x : qba)
+	{
+		QByteArray line = QString::number(static_cast<uint8_t>(x), 16)
+			.rightJustified(2, '0')
+			.toUpper()
+			.toUtf8() + '\n';
+
+		if (file.write(line) != line.size())
+			return false;
+	}
+
+	if (!file.commit())
+		return false;
+
+	std::cout << "Generated Quartus loadable hex "
+		<< path.toStdString() << std::endl;
 
 	return true;
 }

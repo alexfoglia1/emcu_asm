@@ -30,8 +30,18 @@ int main(int argc, char** argv)
         "filename",
         "a.eelf");
 
-   
+    QCommandLineOption onlyTextOption(
+        "text-only",
+        "Export only the .text section."
+    );
+
     parser.addOption(outputOption);
+    parser.addOption(onlyTextOption);
+
+    parser.process(app);
+
+    bool onlyText = parser.isSet(onlyTextOption);
+
     parser.process(app);
 
     const QStringList args = parser.positionalArguments();
@@ -58,11 +68,15 @@ int main(int argc, char** argv)
     int line_idx = 0;
     while (!file.atEnd())
     {
-        assembler::ASM_ERR error = assembler::submit_line(++line_idx, QString(file.readLine()));
+        QString line = file.readLine();
+        if (!line.endsWith('\n'))
+            line.append('\n');
+
+        assembler::ASM_ERR error = assembler::submit_line(++line_idx, QString(line));
 
         if (error != assembler::ASM_ERR::ASM_ERR_NOERROR)
         {
-            std::cerr << "Stopping at line " << line_idx - 1 << std::endl;
+            std::cerr << "Stopping at line " << line_idx + 1 << std::endl;
             return 1;
         }
     }
@@ -82,9 +96,19 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    if (!assembler::write_elf(outputFile))
+    if (onlyText)
     {
-        std::cerr << "Cannot write output file " << sourceFile.toStdString() << " : " << file.errorString().toStdString() << std::endl;
+        if (!assembler::write_text_only(outputFile))
+        {
+            std::cerr << "Cannot write output file " << sourceFile.toStdString() << " : " << file.errorString().toStdString() << std::endl;
+        }
+    }
+    else
+    {
+        if (!assembler::write_elf(outputFile))
+        {
+            std::cerr << "Cannot write output file " << sourceFile.toStdString() << " : " << file.errorString().toStdString() << std::endl;
+        }
     }
 
     return 0;
