@@ -47,6 +47,9 @@ static QList<QString> _opcodes =
 	"rst",
 	"psh",
 	"pop",
+	"jrg",
+	"shl",
+	"shr"
 };
 
 static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
@@ -100,6 +103,11 @@ static const QMap<assembler::ASM_USER_OPERATION, QList<assembler::ASM_TOKEN>> _t
 	{assembler::ASM_USER_OPERATION::JMPIM_JALIM_SYS_INT,
 		{assembler::ASM_TOKEN::OPCODE_TOKEN,
 		assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN,
+		assembler::ASM_TOKEN::NEWLINE_TOKEN}
+	},
+	{assembler::ASM_USER_OPERATION::JMPREG,
+		{assembler::ASM_TOKEN::OPCODE_TOKEN,
+		assembler::ASM_TOKEN::REGISTER_TOKEN,
 		assembler::ASM_TOKEN::NEWLINE_TOKEN}
 	},
 	{assembler::ASM_USER_OPERATION::JMPSYM_JALSYM,
@@ -896,6 +904,27 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				else break;
 			}
 		}
+		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPREG] == decoded_tokens)
+		{
+			if (!QStringList({ "jrg" }).contains(tokens.at(0)))
+			{
+
+			}
+			else
+			{
+				tokens.removeLast();
+				decoded_tokens.removeLast();
+
+				tokens.push_back("0");
+				tokens.push_back("0");
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
+				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
+
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
+				else break;
+			}
+		}
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::JMPSYM_JALSYM] == decoded_tokens)
 		{
 			if (!QStringList({ "jmp", "jal" }).contains(tokens.at(0)))
@@ -1029,7 +1058,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 		}
 		if (_tokenSequenceValidator[assembler::ASM_USER_OPERATION::ALU_OPERATION] == decoded_tokens)
 		{
-			if (!QStringList({ "sum", "sub", "mul", "div", "orr", "xor", "nor", "and", "nnd" }).contains(tokens.at(0)))
+			if (!QStringList({ "sum", "sub", "mul", "div", "orr", "xor", "nor", "and", "nnd", "shl", "shr"}).contains(tokens.at(0)))
 			{
 
 			}
