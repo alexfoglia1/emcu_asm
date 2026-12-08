@@ -54,7 +54,7 @@ static QList<QString> _opcodes =
 
 static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 {
-	{assembler::ASM_TOKEN::LABEL_TOKEN, QRegularExpression(R"(^[a-zA-Z]+:$)")},
+	{assembler::ASM_TOKEN::LABEL_TOKEN, QRegularExpression(R"(^[a-zA-Z_][a-zA-Z0-9_]*:$)")},
 	{assembler::ASM_TOKEN::SEGMENT_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+:$)")},
 	{assembler::ASM_TOKEN::DECLARATION_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+$)")},
 	{assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN, QRegularExpression(R"(^(?:-?[0-9]+|[0-9a-fA-F]+h|"[^"]*"|'[^']*')$)")},
@@ -272,11 +272,20 @@ static QList<assembler::ASM_TOKEN> decode_token(uint32_t line_index, QStringList
 
 static int64_t parse_immediate(QString valueString, bool* ok)
 {
+	const QRegularExpression asciiRegex(R"(^'[\x20-\x7E]'$)");
+
 	if (valueString.endsWith("h", Qt::CaseInsensitive))
 	{
 		valueString.chop(1);
 		return valueString.toLongLong(ok, 16);
 	}
+
+	if (asciiRegex.match(valueString).hasMatch())
+	{
+		*ok = true;
+		return valueString.at(1).unicode();
+	}
+
 
 	return valueString.toLongLong(ok, 10);
 }
