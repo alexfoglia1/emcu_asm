@@ -15,7 +15,7 @@ int main(int argc, char** argv)
 
     QCommandLineParser parser;
 
-    parser.setApplicationDescription("EasyMCU Assembler");
+    parser.setApplicationDescription("EMCU Assembler");
     parser.addHelpOption();
     parser.addVersionOption();
 

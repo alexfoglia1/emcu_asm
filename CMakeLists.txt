@@ -26,7 +26,7 @@ set(HEADERS
 add_executable(emcu-asm ${SOURCES} ${HEADERS})
 target_include_directories(emcu-asm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/include")
 target_include_directories(emcu-asm PRIVATE
-    "C:/Users/alex1/git/EasyMCU/src/include"
+    "C:/Users/alex1/git/emcu/core/src/include"
 )
 
 target_link_libraries(emcu-asm PRIVATE Qt5::Core)
