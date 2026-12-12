@@ -57,7 +57,7 @@ static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 	{assembler::ASM_TOKEN::LABEL_TOKEN, QRegularExpression(R"(^[a-zA-Z_][a-zA-Z0-9_]*:$)")},
 	{assembler::ASM_TOKEN::SEGMENT_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+:$)")},
 	{assembler::ASM_TOKEN::DECLARATION_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+$)")},
-	{assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN, QRegularExpression(R"(^(?:-?[0-9]+|[0-9a-fA-F]+h|"[^"]*"|'[^']*')$)")},
+	{assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN, QRegularExpression(R"(^(?:-?[0-9]+|[0-9a-fA-F]+h|"[^"]*"|'[^']*'|IVT\((?:[0-9]+|[0-9a-fA-F]+h)\))$)")},
 	{assembler::ASM_TOKEN::REGISTER_TOKEN, QRegularExpression(R"(^(?:ra|fp|[lg](?:[0-9]|[12][0-9]|3[01]))$)")},
 	{assembler::ASM_TOKEN::NEWLINE_TOKEN, QRegularExpression(R"(\r?\n)")},
 	{assembler::ASM_TOKEN::DATATYPE_TOKEN, QRegularExpression(R"(^(?:byte|word|long|string)$)")},
@@ -273,12 +273,7 @@ static QList<assembler::ASM_TOKEN> decode_token(uint32_t line_index, QStringList
 static int64_t parse_immediate(QString valueString, bool* ok)
 {
 	const QRegularExpression asciiRegex(R"(^'[\x20-\x7E]'$)");
-
-	if (valueString.endsWith("h", Qt::CaseInsensitive))
-	{
-		valueString.chop(1);
-		return valueString.toLongLong(ok, 16);
-	}
+	const QRegularExpression ivtRegex(R"(^IVT\(([0-9]+|[0-9a-fA-F]+h)\)$)");
 
 	if (asciiRegex.match(valueString).hasMatch())
 	{
@@ -286,6 +281,34 @@ static int64_t parse_immediate(QString valueString, bool* ok)
 		return valueString.at(1).unicode();
 	}
 
+	const auto matchIvt = ivtRegex.match(valueString);
+	if (matchIvt.hasMatch())
+	{
+		QString n = matchIvt.captured(1);
+
+		const bool hex = n.endsWith('h');
+
+		if (hex)
+			n.chop(1);
+
+		const uint32_t index = n.toUInt(ok, hex ? 16 : 10);
+		const uint32_t address = MEM_ADDR_IVT_BASE + index * 4;
+
+		if (!ok || index > 255)
+		{
+			return 0;
+		}
+		else
+		{
+			return address;
+		}
+	}
+
+	if (valueString.endsWith("h", Qt::CaseInsensitive))
+	{
+		valueString.chop(1);
+		return valueString.toLongLong(ok, 16);
+	}
 
 	return valueString.toLongLong(ok, 10);
 }
@@ -773,7 +796,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 
 	if (!line.endsWith("\n"))
 	{
-		std::cerr << "Error on line " << line_index + 1 << " : missing \'\\n\' at the end of line" << std::endl;
+		std::cerr << "Error on line " << line_index << " : missing \'\\n\' at the end of line" << std::endl;
 		
 		return assembler::ASM_ERR::ASM_ERR_MISSING_NEWLINE;
 	}
@@ -805,10 +828,14 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 	{
 		return assembler::ASM_ERR::ASM_ERR_NOERROR;
 	}
-	else if (decoded_tokens.contains(assembler::ASM_TOKEN::COMMENT_TOKEN))
+	else
 	{
-		std::cerr << "Error on line : " << line_index << " inline comment not allowed" << std::endl;
-		return assembler::ASM_ERR::ASM_ERR_UNEXPECTED_TOKEN_SEQUENCE;
+		while (decoded_tokens.contains(assembler::ASM_TOKEN::COMMENT_TOKEN))
+		{
+			int indexOfComment = decoded_tokens.indexOf(assembler::ASM_TOKEN::COMMENT_TOKEN);
+			decoded_tokens.removeAt(indexOfComment);
+			tokens.removeAt(indexOfComment);
+		}
 	}
 
 	if (!_tokenSequenceValidator.values().contains(decoded_tokens))
@@ -950,7 +977,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::MEM_REF_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
 				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
@@ -1009,7 +1036,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				tokens.push_back("0");
 				decoded_tokens.push_back(assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN);
 
-				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::DATA_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::MEM_REF_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE);
 				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
@@ -1060,7 +1087,7 @@ assembler::ASM_ERR assembler::submit_line(uint32_t line_index, QString& text_lin
 				tokens.removeLast();
 				decoded_tokens.removeLast();
 
-				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::LABEL_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
+				ok = add_instruction(line_index, tokens, decoded_tokens, assembler::ASM_SYMBOL_T::MEM_REF_SYMBOL, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER, assembler::ASM_SYMBOL_T::SYMBOL_REGISTER);
 				if (!ok) return assembler::ASM_ERR::ASM_ERR_INVALID_SYMBOL_TYPE_FOR_OPCODE;
 				else break;
 			}
@@ -1178,96 +1205,92 @@ static ecpu_operand_t resolve_operand(assembler::ASM_SYMBOL_T symbol_type, QVari
 
 	switch (symbol_type)
 	{
-	case assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE:
-		bin_op.Val = static_cast<uint32_t>(operand.value<int64_t>() & 0xffffffff);
-		*ok = true;
-		return bin_op;
-	case assembler::ASM_SYMBOL_T::SYMBOL_REGISTER:
-	{
-		int64_t wrapped = operand.value<int64_t>();
-		if (wrapped == 128)
-		{
-			bin_op.Reg.reg_fp = 1;
+		case assembler::ASM_SYMBOL_T::SYMBOL_IMMEDIATE:
+			bin_op.Val = static_cast<uint32_t>(operand.value<int64_t>() & 0xffffffff);
 			*ok = true;
 			return bin_op;
-		}
-		if (wrapped == 64)
+		case assembler::ASM_SYMBOL_T::SYMBOL_REGISTER:
 		{
-			bin_op.Reg.reg_ra = 1;
-			*ok = true;
-			return bin_op;
-		}
-		else if (wrapped < 64 && wrapped >= 32)
-		{
-			bin_op.Reg.reg_type = 1;
-			bin_op.Reg.reg_number = static_cast<uint32_t>(wrapped - 32);
-			*ok = true;
-			return bin_op;
-		}
-		else if (wrapped < 32)
-		{
-			bin_op.Reg.reg_type = 0;
-			bin_op.Reg.reg_number = static_cast<uint32_t>(wrapped);
-			*ok = true;
-			return bin_op;
-		}
-		break;
-	}
-	case assembler::ASM_SYMBOL_T::LABEL_SYMBOL:
-	{
-		QString symbolToFind = operand.value<QString>();
-		for (int i = 0; i < _mLabels.count(); i++)
-		{
-			if (_mLabels[i].symbol.compare(symbolToFind) == 0)
+			int64_t wrapped = operand.value<int64_t>();
+			if (wrapped == 128)
 			{
-				bin_op.Val = _mLabels[i].resolved_address;
+				bin_op.Reg.reg_fp = 1;
 				*ok = true;
 				return bin_op;
 			}
-		}
-		break;
-	}
-	case assembler::ASM_SYMBOL_T::DATA_SYMBOL:
-	{
-		QString symbolToFind = operand.value<QString>();
-		for (int i = 0; i < _mScalars.count(); i++)
-		{
-			if (_mScalars[i].symbol.compare(symbolToFind) == 0)
+			if (wrapped == 64)
 			{
-				bin_op.Val = _mScalars[i].resolved_address;
+				bin_op.Reg.reg_ra = 1;
 				*ok = true;
 				return bin_op;
 			}
+			else if (wrapped < 64 && wrapped >= 32)
+			{
+				bin_op.Reg.reg_type = 1;
+				bin_op.Reg.reg_number = static_cast<uint32_t>(wrapped - 32);
+				*ok = true;
+				return bin_op;
+			}
+			else if (wrapped < 32)
+			{
+				bin_op.Reg.reg_type = 0;
+				bin_op.Reg.reg_number = static_cast<uint32_t>(wrapped);
+				*ok = true;
+				return bin_op;
+			}
+			break;
 		}
+		case assembler::ASM_SYMBOL_T::MEM_REF_SYMBOL:
+		{
+			QString symbolToFind = operand.value<QString>();
+			for (int i = 0; i < _mLabels.count(); i++)
+			{
+				if (_mLabels[i].symbol.compare(symbolToFind) == 0)
+				{
+					bin_op.Val = _mLabels[i].resolved_address;
+					*ok = true;
+					return bin_op;
+				}
+			}
 
-		for (int i = 0; i < _mArrays.count(); i++)
-		{
-			if (_mArrays[i].symbol.compare(symbolToFind) == 0)
+			for (int i = 0; i < _mScalars.count(); i++)
 			{
-				bin_op.Val = _mArrays[i].resolved_address;
-				*ok = true;
-				return bin_op;
+				if (_mScalars[i].symbol.compare(symbolToFind) == 0)
+				{
+					bin_op.Val = _mScalars[i].resolved_address;
+					*ok = true;
+					return bin_op;
+				}
 			}
-		}
 
-		for (int i = 0; i < _mFiles.count(); i++)
-		{
-			if (_mFiles[i].symbol.compare(symbolToFind) == 0)
+			for (int i = 0; i < _mArrays.count(); i++)
 			{
-				bin_op.Val = _mFiles[i].resolved_address;
-				*ok = true;
-				return bin_op;
+				if (_mArrays[i].symbol.compare(symbolToFind) == 0)
+				{
+					bin_op.Val = _mArrays[i].resolved_address;
+					*ok = true;
+					return bin_op;
+				}
 			}
+
+			for (int i = 0; i < _mFiles.count(); i++)
+			{
+				if (_mFiles[i].symbol.compare(symbolToFind) == 0)
+				{
+					bin_op.Val = _mFiles[i].resolved_address;
+					*ok = true;
+					return bin_op;
+				}
+			}
+			break;
 		}
-		break;
-	}
 	}
 
 	*ok = false;
 	return bin_op;
 }
 
-assembler::ASM_ERR assembler::build_elf()
+assembler::ASM_ERR assembler::build_elf(bool text_only)
 {
 	size_t text_size = 0;
 	for (int i = 0; i < _mInstructions.size(); i++)
@@ -1309,6 +1332,20 @@ assembler::ASM_ERR assembler::build_elf()
 	size_t data_start = _data_base;
 	size_t data_end = _data_base + _data_size;
 
+
+	if (!text_only)
+	{
+		if ((text_start < MEM_ADDR_APP_BASE))
+		{
+			std::cerr << "Text file overlaps with reserved region [" << QString::number(emem_reserved_addr_t::MEM_ADDR_BOOTLOADER_BASE, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(emem_reserved_addr_t::MEM_ADDR_APP_BASE - 1, 16).rightJustified(8, '0').toUpper().toStdString() << "h]";
+			return ASM_ERR_RESERVED_REGION;
+		}
+		else if ((data_start < emem_reserved_addr_t::MEM_ADDR_APP_BASE) && _haveData)
+		{
+			std::cerr << "Data segment overlaps with reserved region [" << QString::number(emem_reserved_addr_t::MEM_ADDR_BOOTLOADER_BASE, 16).rightJustified(8, '0').toUpper().toStdString() << "h - " << QString::number(emem_reserved_addr_t::MEM_ADDR_APP_BASE - 1, 16).rightJustified(8, '0').toUpper().toStdString() << "h]";
+			return ASM_ERR_RESERVED_REGION;
+		}
+	}
 
 	if ((text_end >= data_start && text_start <= data_start && (text_end != data_start)) && (_haveData && _data_size))
 	{

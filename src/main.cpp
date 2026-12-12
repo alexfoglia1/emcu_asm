@@ -76,7 +76,7 @@ int main(int argc, char** argv)
 
         if (error != assembler::ASM_ERR::ASM_ERR_NOERROR)
         {
-            std::cerr << "Stopping at line " << line_idx + 1 << std::endl;
+            std::cerr << "Stopping at line " << line_idx << std::endl;
             return 1;
         }
     }
@@ -89,7 +89,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    error = assembler::build_elf();
+    error = assembler::build_elf(onlyText);
     if (error != assembler::ASM_ERR::ASM_ERR_NOERROR)
     {
         std::cerr << "Couldn't create elf map" << std::endl;

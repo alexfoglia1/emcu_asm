@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cpu.h"
+#include "mem.h"
 
 #include <QString>
 #include <QVariant>
@@ -31,7 +32,8 @@ namespace assembler
 		ASM_ERR_UNDEFINED_SYMBOL,
 		ASM_ERR_INVALID_OPERAND,
 		ASM_ERR_TEXT_OVERFLOW,
-		ASM_ERR_DATA_OVERFLOW
+		ASM_ERR_DATA_OVERFLOW,
+		ASM_ERR_RESERVED_REGION
 	} ASM_ERR;
 
 	typedef enum : quint8
@@ -88,8 +90,7 @@ namespace assembler
 
 	typedef enum : quint8
 	{
-		DATA_SYMBOL,
-		LABEL_SYMBOL,
+		MEM_REF_SYMBOL,
 		SYMBOL_REGISTER,
 		SYMBOL_IMMEDIATE
 	} ASM_SYMBOL_T;
@@ -138,7 +139,7 @@ namespace assembler
 
 	ASM_ERR submit_line(uint32_t line_index, QString& text_line);
 	ASM_ERR resolve_symbols();
-	ASM_ERR build_elf();
+	ASM_ERR build_elf(bool text_only);
 	bool write_elf(QString path);
 	bool write_text_only(QString path);
 	bool write_hex(const QString& path, const QByteArray& file_written);
