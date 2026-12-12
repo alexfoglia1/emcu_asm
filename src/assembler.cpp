@@ -56,7 +56,7 @@ static const QMap<assembler::ASM_TOKEN, QRegularExpression> _tokenValidator =
 {
 	{assembler::ASM_TOKEN::LABEL_TOKEN, QRegularExpression(R"(^[a-zA-Z_][a-zA-Z0-9_]*:$)")},
 	{assembler::ASM_TOKEN::SEGMENT_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+:$)")},
-	{assembler::ASM_TOKEN::DECLARATION_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+$)")},
+	{assembler::ASM_TOKEN::DECLARATION_TOKEN, QRegularExpression(R"(^\.[a-zA-Z]+[0-9]*$)")},
 	{assembler::ASM_TOKEN::IMMEDIATE_VALUE_TOKEN, QRegularExpression(R"(^(?:-?[0-9]+|[0-9a-fA-F]+h|"[^"]*"|'[^']*'|IVT\((?:[0-9]+|[0-9a-fA-F]+h)\))$)")},
 	{assembler::ASM_TOKEN::REGISTER_TOKEN, QRegularExpression(R"(^(?:ra|fp|[lg](?:[0-9]|[12][0-9]|3[01]))$)")},
 	{assembler::ASM_TOKEN::NEWLINE_TOKEN, QRegularExpression(R"(\r?\n)")},
