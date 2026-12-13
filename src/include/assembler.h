@@ -3,8 +3,11 @@
 #include "cpu.h"
 #include "mem.h"
 
-#include <QString>
-#include <QVariant>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <variant>
+#include <vector>
 
 namespace assembler
 {
@@ -16,7 +19,7 @@ namespace assembler
 	static const char* KEYWORD_LONG   = "long";
 	static const char* KEYWORD_STRING = "string";
 
-	typedef enum : quint8
+	typedef enum : uint8_t
 	{
 		ASM_ERR_NOERROR = 0,
 		ASM_ERR_INVALID_TOKEN,
@@ -36,7 +39,7 @@ namespace assembler
 		ASM_ERR_RESERVED_REGION
 	} ASM_ERR;
 
-	typedef enum : quint8
+	typedef enum : uint8_t
 	{
 		LABEL_TOKEN = 0,
 		DECLARATION_TOKEN,
@@ -53,7 +56,7 @@ namespace assembler
 		INVALID_TOKEN
 	} ASM_TOKEN;
 
-	typedef enum : quint8
+	typedef enum : uint8_t
 	{
 		LABEL_DEFINITION = 0,
 		SEGMENT_DEFINITION,
@@ -73,14 +76,14 @@ namespace assembler
 		ALU_OPERATION
 	} ASM_USER_OPERATION;
 
-	typedef enum : quint8
+	typedef enum : uint8_t
 	{
 		WAIT_SEGMENT = 0,
 		WAIT_DECLARATION,
 		WAIT_INSTRUCTION,
 	} ASM_FSM_STATE;
 
-	typedef enum : quint8
+	typedef enum : uint8_t
 	{
 		BYTE = 0,
 		WORD = 1,
@@ -88,7 +91,7 @@ namespace assembler
 		STRING = 3
 	} ASM_SCALAR_TYPE;
 
-	typedef enum : quint8
+	typedef enum : uint8_t
 	{
 		MEM_REF_SYMBOL,
 		SYMBOL_REGISTER,
@@ -97,23 +100,23 @@ namespace assembler
 
 	typedef struct
 	{
-		QString symbol;
+		std::string symbol;
 		ASM_SCALAR_TYPE type;
-		QVariant value;
+		std::variant<uint8_t, uint16_t, uint32_t, std::string> value;
 		uint32_t resolved_address;
 	} asm_scalar_def_t;
 
 	typedef struct
 	{
-		QString symbol;
+		std::string symbol;
 		ASM_SCALAR_TYPE type;
-		QVariantList values;
+		std::vector<int64_t> values;
 		uint32_t resolved_address;
 	} asm_array_def_t;
 
 	typedef struct
 	{
-		QString symbol;
+		std::string symbol;
 		size_t size;
 		uint8_t* raw_bytes;
 		uint32_t resolved_address;
@@ -121,8 +124,8 @@ namespace assembler
 
 	typedef struct
 	{
-		QString symbol;
-		quint32 line_index;
+		std::string symbol;
+		uint32_t line_index;
 		uint32_t resolved_address;
 	} asm_label_def_t;
 
@@ -132,15 +135,15 @@ namespace assembler
 		ASM_SYMBOL_T op1_symbol;
 		ASM_SYMBOL_T op2_symbol;
 		ASM_SYMBOL_T op3_symbol;
-		QVariant op1;
-		QVariant op2;
-		QVariant op3;
+		std::variant<int64_t, std::string> op1;
+		std::variant<int64_t, std::string> op2;
+		std::variant<int64_t, std::string> op3;
 	} asm_symbolic_instr_t;
 
-	ASM_ERR submit_line(uint32_t line_index, QString& text_line);
+	ASM_ERR submit_line(uint32_t line_index, std::string& text_line);
 	ASM_ERR resolve_symbols();
 	ASM_ERR build_elf(bool text_only);
-	bool write_elf(QString path);
-	bool write_text_only(QString path);
-	bool write_hex(const QString& path, const QByteArray& file_written);
+	bool write_elf(std::string path);
+	bool write_text_only(std::string path);
+	bool write_hex(const std::string& path, const std::string& file_written);
 }
