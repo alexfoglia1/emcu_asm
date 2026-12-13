@@ -1443,7 +1443,7 @@ static ecpu_operand_t resolve_operand(assembler::ASM_SYMBOL_T symbol_type, std::
 	return bin_op;
 }
 
-assembler::ASM_ERR assembler::build_elf(bool text_only)
+assembler::ASM_ERR assembler::build_elf(bool text_only, bool force_reserved)
 {
 	size_t text_size = 0;
 	for (size_t i = 0; i < _mInstructions.size(); i++)
@@ -1486,7 +1486,7 @@ assembler::ASM_ERR assembler::build_elf(bool text_only)
 	size_t data_end = _data_base + _data_size;
 
 
-	if (!text_only)
+	if (!text_only && !force_reserved)
 	{
 		if ((text_start < MEM_ADDR_APP_BASE))
 		{

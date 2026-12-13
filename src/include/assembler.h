@@ -142,7 +142,7 @@ namespace assembler
 
 	ASM_ERR submit_line(uint32_t line_index, std::string& text_line);
 	ASM_ERR resolve_symbols();
-	ASM_ERR build_elf(bool text_only);
+	ASM_ERR build_elf(bool text_only, bool force_reserved);
 	bool write_elf(std::string path);
 	bool write_text_only(std::string path);
 	bool write_hex(const std::string& path, const std::string& file_written);

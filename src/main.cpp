@@ -27,6 +27,7 @@ int main(int argc, char** argv)
     std::string outputFile = "a.eelf";
     bool onlyText = false;
     bool positional = false;
+    bool forceReserved = false;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -44,6 +45,8 @@ int main(int argc, char** argv)
         }
         else if (arg == "--text-only")
             onlyText = true;
+        else if (arg == "--force-reserved")
+            forceReserved = true;
         else if (arg == "-o" || arg == "--output")
         {
             if (++i == argc)
@@ -103,7 +106,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    error = assembler::build_elf(onlyText);
+    error = assembler::build_elf(onlyText, forceReserved);
     if (error != assembler::ASM_ERR::ASM_ERR_NOERROR)
     {
         std::cerr << "Couldn't create elf map" << std::endl;
